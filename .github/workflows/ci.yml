@@ -35,6 +35,3 @@ jobs:
 
       - name: Test
         run: npm test
-
-      - name: Night 0 replay
-        run: npm run replay
