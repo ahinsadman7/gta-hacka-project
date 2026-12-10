@@ -27,6 +27,7 @@ export function compileRuleset(raw: RawRuleset): CompiledRuleset {
   const compiled: CompiledRule[] = [];
 
   for (const rule of raw.rules) {
+    if (!rule.enabled) continue;
     compiled.push(compileRule(rule.id, rule.text));
   }
 
