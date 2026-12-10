@@ -19,3 +19,6 @@ npm-debug.log*
 
 # Test artefacts
 .vitest/
+
+# Local scratch files
+.commit-msg.tmp
