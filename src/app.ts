@@ -8,7 +8,7 @@
 import express from 'express';
 
 import { log } from './config/logger.js';
-import { decideMoneyEvent } from './engine/pipeline.js';
+import { handleEvent } from './engine/pipeline.js';
 import { SessionStore } from './session/store.js';
 import { ValidationError, validateEvent } from './validation/validate.js';
 
@@ -18,6 +18,17 @@ export function createApp(): express.Express {
 
   app.use(express.json({ limit: '1mb', type: 'application/json' }));
 
+  // Return 400 MALFORMED_JSON when the request body is invalid JSON.
+  app.use(
+    (err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (err instanceof SyntaxError && 'body' in err) {
+        res.status(400).json({ error: 'MALFORMED_JSON' });
+        return;
+      }
+      next(err);
+    },
+  );
+
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
@@ -25,7 +36,7 @@ export function createApp(): express.Express {
   app.post('/decide', async (req, res) => {
     try {
       const event = validateEvent(req.body);
-      const outcome = await store.process(event, decideMoneyEvent);
+      const outcome = await store.process(event, handleEvent);
       if (!outcome.ok) {
         res.status(outcome.status).json(outcome.error);
         return;

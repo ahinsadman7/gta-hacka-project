@@ -36,6 +36,7 @@
  */
 
 import { log } from '../config/logger.js';
+import { isMoneyEvent } from '../domain/classification.js';
 import type { ApiError, DecisionResponse, Event } from '../domain/types.js';
 import { createSession, type Session } from './session.js';
 
@@ -323,6 +324,21 @@ export class SessionStore {
       });
     }
 
+    // Check UNKNOWN_ACCOUNT before ordering so invalid 400s never take a seq turn.
+    if (isMoneyEvent(event.type)) {
+      if (!event.account_id || !runtime.session.accounts.has(event.account_id)) {
+        return { ok: false, status: 400, error: { error: 'UNKNOWN_ACCOUNT' } };
+      }
+      if (
+        event.type === 'TRANSFER' &&
+        event.rail === 'INTERNAL' &&
+        event.counterparty?.account_id &&
+        !runtime.session.accounts.has(event.counterparty.account_id)
+      ) {
+        return { ok: false, status: 400, error: { error: 'UNKNOWN_ACCOUNT' } };
+      }
+    }
+
     // A duplicate of a seq we already answered: repeat that answer exactly.
     // A different payload for the same seq is a PAYLOAD_MISMATCH, so the two
     // checks must be made together, before either one wins.
@@ -367,11 +383,25 @@ export class SessionStore {
         return { ok: false, status: 409, error: { error: 'STALE_SEQ' } } satisfies ProcessOutcome;
       }
 
-      const response = await handle(session, toProcess);
-      this.apply(runtime, toProcess);
-      // The event took its turn; the cursor moves on.
-      this.advance(runtime, toProcess.seq + 1);
-      return { ok: true, response } satisfies ProcessOutcome;
+      try {
+        const response = await handle(session, toProcess);
+        this.apply(runtime, toProcess);
+        // The event took its turn; the cursor moves on.
+        this.advance(runtime, toProcess.seq + 1);
+        return { ok: true, response } satisfies ProcessOutcome;
+      } catch (err) {
+        // 422 COMPILATION_FAILED takes its seq's turn (Problem Statement §8.4).
+        if (err instanceof Error && err.name === 'CompileError') {
+          this.apply(runtime, toProcess);
+          this.advance(runtime, toProcess.seq + 1);
+          return {
+            ok: false,
+            status: 422,
+            error: { error: 'COMPILATION_FAILED' },
+          } satisfies ProcessOutcome;
+        }
+        throw err;
+      }
     });
 
     if (outcome.ok) {

@@ -20,7 +20,8 @@
  */
 
 import type { DecisionResponse, Event, FreezeAction, ReasonCode } from '../domain/types.js';
-import { isMoneyIn, isMoneyOut } from '../domain/classification.js';
+import { compileRuleset } from '../compiler/ruleset.js';
+import { isMoneyEvent, isMoneyIn, isMoneyOut } from '../domain/classification.js';
 import type { Session } from '../session/session.js';
 import { consumeHoldCapacity, hasHoldCapacity } from '../session/session.js';
 import { collectFacts, readFact, type FactContext } from '../features/facts.js';
@@ -61,6 +62,45 @@ function explain(
 
   if (read.length > 0) parts.push(`facts: ${read}.`);
   return parts.join('; ');
+}
+
+/**
+ * Route any validated event to its handler and return the HTTP response body.
+ */
+export function handleEvent(session: Session, event: Event): DecisionResponse {
+  switch (event.type) {
+    case 'SESSION_START': {
+      if (event.config?.rules) {
+        const compiled = compileRuleset(event.config.rules);
+        session.ruleset = compiled;
+        session.rulesetVersion = compiled.version;
+      }
+      return ackResponse();
+    }
+
+    case 'RULES_UPDATE': {
+      if (event.rules) {
+        const compiled = compileRuleset(event.rules);
+        session.ruleset = compiled;
+        session.rulesetVersion = compiled.version;
+      }
+      return ackResponse();
+    }
+
+    case 'ANALYST_VERDICT':
+      applyVerdict(session, event);
+      return ackResponse();
+
+    case 'SESSION_END':
+      session.ended = true;
+      return ackResponse();
+
+    default:
+      if (isMoneyEvent(event.type)) {
+        return decideMoneyEvent(session, event);
+      }
+      return ackResponse();
+  }
 }
 
 /**
