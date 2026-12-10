@@ -35,6 +35,7 @@
  * another.
  */
 
+import { CompilationError } from '../compiler/compiler.js';
 import { log } from '../config/logger.js';
 import { isMoneyEvent } from '../domain/classification.js';
 import type { ApiError, DecisionResponse, Event } from '../domain/types.js';
@@ -391,7 +392,7 @@ export class SessionStore {
         return { ok: true, response } satisfies ProcessOutcome;
       } catch (err) {
         // 422 COMPILATION_FAILED takes its seq's turn (Problem Statement §8.4).
-        if (err instanceof Error && err.name === 'CompileError') {
+        if (err instanceof CompilationError) {
           this.apply(runtime, toProcess);
           this.advance(runtime, toProcess.seq + 1);
           return {
@@ -442,5 +443,19 @@ export function samePayload(a: Event, b: Event): boolean {
 
 function canonical(event: Event): string {
   const { received_at: _receivedAt, ...rest } = event;
-  return JSON.stringify(rest, Object.keys(rest).sort());
+  return JSON.stringify(sortValue(rest));
+}
+
+function sortValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortValue);
+  }
+  if (value !== null && typeof value === 'object') {
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      sorted[key] = sortValue((value as Record<string, unknown>)[key]);
+    }
+    return sorted;
+  }
+  return value;
 }
