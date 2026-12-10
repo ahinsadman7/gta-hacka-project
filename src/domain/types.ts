@@ -148,11 +148,14 @@ export const OPERATORS = [
 ] as const;
 export type Operator = (typeof OPERATORS)[number];
 
+/** A value a condition can compare against. */
+export type ConditionValue = string | number | boolean | null;
+
 /** A leaf comparison. `value` is absent only for `is_missing`. */
 export interface LeafCondition {
   fact: string;
   op: Operator;
-  value?: string | number | boolean | null | Array<string | number | boolean | null>;
+  value?: ConditionValue | ConditionValue[];
 }
 
 export interface AllCondition {
